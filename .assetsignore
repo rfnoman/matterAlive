@@ -1,0 +1,13 @@
+build_index.py
+site_data.py
+seo.py
+hero_svg.py
+README.md
+__pycache__
+.gitignore
+.assetsignore
+.DS_Store
+worker.js
+wrangler.jsonc
+node_modules
+.wrangler
