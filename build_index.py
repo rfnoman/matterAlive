@@ -16,13 +16,16 @@ NAME = C["name"]
 A = C["anchor"]          # home-page catalog anchor and the plural noun ("machines")
 ONE = C["one"]           # singular noun ("machine")
 LOGO = C["logo"]         # square icon in assets/
+# A site can have its own look: landing.py (nav(root, cats), body(pages, released, catalog), LOOK = its extra style sheet in
+# assets/, PAPER = the css background of "Not out yet"). Equation Alive has one (the game); a site without the file is unchanged.
+landing = __import__("landing") if (SITE / "landing.py").exists() else None
 
 # cache-busting: every page links assets as name.ext?v=<hash of the file>, so a deploy is seen at once
 def _ver(name):
     return hashlib.md5((SITE / "assets" / name).read_bytes()).hexdigest()[:8]
 
 
-ASSET_RE = re.compile(r'(assets/)(engine\.js|style\.css|home\.css|hero\.js|catalog\.js)(\?v=\w+)?')
+ASSET_RE = re.compile(r'(assets/)(engine\.js|style\.css|home\.css|hero\.js|catalog\.js|game\.css)(\?v=\w+)?')
 
 
 def versioned(text):
@@ -36,6 +39,8 @@ YT_ICON = ('<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#fff" d="M23
 
 def nav(root):
     """root: '' on the home page, '../' on an episode page."""
+    if landing:
+        return landing.nav(root)
     cats = "".join(f'<a class="cat" href="{root}?cat={k}#{A}">{n}</a>' for k, n in CATEGORIES[:3])
     return (f'<!--nav--><nav class="glass-nav" aria-label="Site">'
             f'<a class="home-link" href="{root or "./"}"><img src="{root}assets/{LOGO}" alt="" width="34" height="34">'
@@ -196,6 +201,8 @@ for f in sorted(SITE.glob("*/index.html")):
     if 'assets/home.css' not in s2:
         s2 = s2.replace('<link rel="stylesheet" href="../assets/style.css">',
                         '<link rel="stylesheet" href="../assets/style.css">\n<link rel="stylesheet" href="../assets/home.css">')
+    if landing and landing.LOOK not in s2:
+        s2 = s2.replace('</head>', f'<link rel="stylesheet" href="../assets/{landing.LOOK}">\n</head>', 1)
     s2 = s2.replace("<body>\n", "<body>\n" + nav("../") + "\n", 1)
     s2 = seo_page(s2, slug, vid, RELEASES.get(vid, ""))
     if slug not in DESC:
@@ -278,13 +285,13 @@ out = f"""<!DOCTYPE html>
 </head>
 <body>
 {nav("")}
-<section class="hero">
+<!--home--><section class="hero">
   <h1 style="margin:0"><img class="wordmark" src="assets/{C["wordmark"]}" alt="{NAME}" width="592" height="180"></h1>
   <p class="tagline halo">{C["tagline"]}</p>
 {hero_block()}
 </section>
 
-<section class="catalog" id="{A}">
+<!--catalog--><section class="catalog" id="{A}">
   <h2 class="halo">The {A}</h2>
   <div class="toolbar" role="search">
     <label class="search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="#000" stroke-width="2.4"/><path d="M15.5 15.5L21 21" stroke="#000" stroke-width="2.4" stroke-linecap="round"/></svg>
@@ -303,7 +310,7 @@ out = f"""<!DOCTYPE html>
 {chr(10).join(card(p) for p in items)}
   </div>
 </section>
-
+<!--/catalog-->
 <footer class="site-foot">Every page is built from a narrated {NAME} video. <a href="{CHANNEL}" target="_blank" rel="noopener">Subscribe on YouTube</a></footer>
 
 <script id="catalog-data" type="application/json">{data}</script>
@@ -311,6 +318,13 @@ out = f"""<!DOCTYPE html>
 {'<script src="assets/hero.js" defer></script>' + chr(10) if C.get("hero") == "car" else ""}</body>
 </html>
 """
+if landing:
+    top, rest = out.split("<!--home-->"); catalog, rest = rest.split("<!--catalog-->")[1].split("<!--/catalog-->")
+    top = top.replace("</head>", f'<link rel="stylesheet" href="assets/{landing.LOOK}">\n</head>')
+    out = top + landing.body(pages, released, catalog) + rest
+    if not pages:                   # no catalog on the page yet, so no script for it
+        out = re.sub(r'<script id="catalog-data".*?</script>\n<script src="assets/catalog.js" defer></script>\n', "", out, flags=re.S)
+out = re.sub(r"<!--/?(home|catalog)-->", "", out)
 (SITE / "index.html").write_text(versioned(out), encoding="utf-8")
 print(f"{len(pages)} pages listed, nav on every page")
 
@@ -319,7 +333,7 @@ def _x(t):
     return html.escape(t, quote=False)
 
 
-entries = [f"  <url><loc>{DOMAIN}/</loc></url>\n"]
+entries = [f"  <url><loc>{DOMAIN}/{u}</loc></url>\n" for u in ["", *(landing.URLS if landing else [])]]
 for p in pages:
     if not released(p["date"]):     # closed until its video is out
         continue
@@ -375,6 +389,8 @@ export default {
   },
 };
 """ % (json.dumps(upcoming, indent=1), json.dumps({p["slug"]: p["title"] for p in pages}, ensure_ascii=False))
+if landing:
+    WORKER = re.sub(r"background:#fff linear-gradient.*?54px 54px}", lambda m: f"background:{landing.PAPER}}}", WORKER, flags=re.S)
 for k, v in {"{LOGO}": LOGO, "{NAME}": NAME, "{ONE}": ONE, "{A}": A}.items():
     WORKER = WORKER.replace(k, v)
 (SITE / "worker.js").write_text(WORKER, encoding="utf-8")
